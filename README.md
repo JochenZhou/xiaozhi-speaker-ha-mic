@@ -105,7 +105,12 @@ $M volume 24  # 喇叭音量 0-30
 ```
 
 > 切到 LVA 时把 `/userdata/xiaozhi-mic/config.env` 写成
-> `SND_RATE=48000` / `SND_CHANNELS=2`，再 `xiaozhi-mic.sh restart`。
+> `SND_RATE=48000` / `SND_CHANNELS=2` / `SND_DEVICE=plughw:0,0`，
+> 再 `xiaozhi-mic.sh restart`。
+>
+> **缓冲很重要**：默认 `SND_BUFFER=600000`（600 ms）。`-D default` 走 dmix，
+> 硬件缓冲被锁在 85 ms，WiFi 一抖就断续；`plughw:0,0` 配合 `-B` 才能真正拿到
+> 600 ms 缓冲。注意 aplay 的周期参数是 `-F`（不是 `-P`）。
 
 ## FAQ
 
