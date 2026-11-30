@@ -20,6 +20,8 @@ SPEAKER = os.environ.get("SPEAKER_HOST", "192.168.101.254")
 SND_PORT = int(os.environ.get("SPEAKER_SND_PORT", "9001"))
 PIPE = os.environ.get("SND_PIPE", "/run/lva/spk.pipe")
 BLOCK = int(os.environ.get("SND_BLOCK_BYTES", "8192"))
+# 48 kHz * 2 ch * 2 bytes: what the speaker consumes per second.
+BYTES_PER_SECOND = int(os.environ.get("SND_BYTES_PER_SECOND", "192000"))
 RETRY_SECONDS = 2.0
 
 
@@ -45,6 +47,7 @@ def main():
     sock = None
     streaming_silence = False
     warned = False
+    pace_at = time.monotonic()
     log("pipe opened")
 
     while True:
@@ -88,6 +91,17 @@ def main():
                 pass
             sock = None
             time.sleep(0.5)
+            pace_at = time.monotonic()
+            continue
+
+        # Pace to the speaker's consumption rate. Without this the socket
+        # buffer accumulates seconds of silence and TTS comes out late.
+        pace_at += len(data) / BYTES_PER_SECOND
+        now = time.monotonic()
+        if pace_at > now:
+            time.sleep(pace_at - now)
+        else:
+            pace_at = now
 
 
 if __name__ == "__main__":
