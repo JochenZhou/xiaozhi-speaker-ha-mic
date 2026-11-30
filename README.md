@@ -105,12 +105,17 @@ $M volume 24  # 喇叭音量 0-30
 ```
 
 > 切到 LVA 时把 `/userdata/xiaozhi-mic/config.env` 写成
-> `SND_RATE=48000` / `SND_CHANNELS=2` / `SND_DEVICE=plughw:0,0`，
-> 再 `xiaozhi-mic.sh restart`。
+> `SND_RATE=48000` / `SND_CHANNELS=2` / `SND_DEVICE=plughw:0,0` /
+> `SND_BUFFER=300000` / `SND_PERIOD=50000`，再 `xiaozhi-mic.sh restart`。
 >
-> **缓冲很重要**：默认 `SND_BUFFER=600000`（600 ms）。`-D default` 走 dmix，
-> 硬件缓冲被锁在 85 ms，WiFi 一抖就断续；`plughw:0,0` 配合 `-B` 才能真正拿到
-> 600 ms 缓冲。注意 aplay 的周期参数是 `-F`（不是 `-P`）。
+> **两个关键点**：
+> 1. `-D default` 走 `asound.conf` 的 softvol→dmix，dmix 把硬件缓冲锁在
+>    85 ms（period 1024 / buffer 4096），WiFi 一抖就断续；必须用 `plughw:0,0`
+>    配 `-B` 才能真正拿到大缓冲（300 ms → `buffer_size: 14400`）。
+>    注意 aplay 的周期参数是 `-F`，不是 `-P`。
+> 2. 加载项的 `spk_bridge` 空闲时会**按声卡速率继续发静音**，让音箱那个常驻
+>    `aplay` 永不 XRUN —— 否则下次播放要先重填整个缓冲，听起来就是
+>    “爆一声 → 静音 → 停顿 → 正常”。
 
 ## FAQ
 
