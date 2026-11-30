@@ -6,6 +6,7 @@ SPEAKER_HOST=$(bashio::config 'speaker_host')
 SPEAKER_MIC_PORT=$(bashio::config 'mic_port')
 SPEAKER_SND_PORT=$(bashio::config 'snd_port')
 NAME=$(bashio::config 'name')
+MAC=$(bashio::config 'mac_address')
 WAKE_MODEL=$(bashio::config 'wake_model')
 PORT=$(bashio::config 'port')
 
@@ -21,6 +22,10 @@ args=(
     --preferences-file /data/preferences.json
     --enable-sendspin-bridge 0
 )
+
+if [ -n "${MAC}" ]; then
+    args+=(--mac-address "${MAC}")
+fi
 
 if bashio::config.true 'debug'; then
     args+=(--debug)
