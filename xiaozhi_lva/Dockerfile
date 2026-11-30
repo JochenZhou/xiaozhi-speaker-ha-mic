@@ -38,6 +38,14 @@ RUN mkdir -p /opt/lva \
  && cp -a /opt/lva/src/sounds/. "${SITE}/sounds/" \
  && rm -rf /tmp/lva.tar.gz /tmp/linux-voice-assistant-*
 
+# Fail fast when a TTS URL stalls (default is 60s) and keep ytdl_hook out of the way.
+RUN mkdir -p /root/.config/mpv \
+ && printf '%s\n' \
+        'network-timeout=15' \
+        'ytdl=no' \
+        'audio-display=no' \
+        > /root/.config/mpv/mpv.conf
+
 COPY rootfs /
 
 RUN chmod +x /opt/lva/start-lva.sh /opt/lva/mic_bridge.py /opt/lva/spk_bridge.py \
