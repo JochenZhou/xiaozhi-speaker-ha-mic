@@ -25,6 +25,7 @@ sleep 1
 setsid nohup pulseaudio --system \
     --disallow-exit --exit-idle-time=-1 --disallow-module-loading=0 \
     --use-pid-file=no -n \
+    --resample-method=speex-float-10 \
     --load="module-native-protocol-unix auth-anonymous=1 socket=$RUN/pulse.sock" \
     --load="module-pipe-source source_name=xiaozhi_in file=$RUN/mic.pipe format=s16le rate=16000 channels=1" \
     --load="module-pipe-sink sink_name=xiaozhi_out file=$RUN/spk.pipe format=s16le rate=48000 channels=2" \

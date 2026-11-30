@@ -44,6 +44,10 @@ RUN mkdir -p /root/.config/mpv \
         'network-timeout=15' \
         'ytdl=no' \
         'audio-display=no' \
+        'audio-samplerate=48000' \
+        'audio-channels=stereo' \
+        'audio-format=s16' \
+        'audio-resample-filter-size=64' \
         > /root/.config/mpv/mpv.conf
 
 COPY rootfs /
