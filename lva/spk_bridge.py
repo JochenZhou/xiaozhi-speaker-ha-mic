@@ -2,9 +2,16 @@
 """Relay PCM from a PulseAudio pipe-sink to the speaker's playback port.
 
 Data is forwarded unchanged: 48 kHz / stereo / S16_LE, which is what the
-speaker's dmix device accepts natively.
+speaker's device accepts natively.
+
+The speaker keeps one long-lived `aplay` per TCP connection.  If the stream
+goes quiet the ALSA buffer runs dry (XRUN); the next playback then has to
+refill the 600 ms buffer before DMA restarts, which the listener hears as a
+click, a gap and a short stall.  So we never stop sending: with nothing to play
+we stream silence, keeping `aplay` RUNNING so real audio joins a live stream.
 """
 import os
+import select
 import socket
 import sys
 import time
@@ -12,6 +19,8 @@ import time
 SPEAKER = os.environ.get("SPEAKER_HOST", "192.168.101.254")
 SND_PORT = int(os.environ.get("SPEAKER_SND_PORT", "9001"))
 PIPE = os.environ.get("SND_PIPE", "/run/lva/spk.pipe")
+BLOCK = int(os.environ.get("SND_BLOCK_BYTES", "8192"))
+RETRY_SECONDS = 2.0
 
 
 def log(msg):
@@ -19,61 +28,66 @@ def log(msg):
     sys.stderr.flush()
 
 
-def open_fifo():
-    while True:
-        try:
-            return os.open(PIPE, os.O_RDONLY)
-        except OSError as exc:
-            log("open %s failed: %s" % (PIPE, exc))
-            time.sleep(1)
+def connect():
+    sock = socket.create_connection((SPEAKER, SND_PORT), timeout=5)
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.settimeout(30)
+    return sock
 
 
 def main():
+    while not os.path.exists(PIPE):
+        time.sleep(0.2)
+
+    # Non-blocking, so "nothing to play" is distinguishable from "waiting".
+    fd = os.open(PIPE, os.O_RDONLY | os.O_NONBLOCK)
+    silence = bytes(BLOCK)
+    sock = None
+    streaming_silence = False
+    warned = False
+    log("pipe opened")
+
     while True:
-        fd = open_fifo()
-        sock = None
-        log("pipe opened")
-        while True:
+        if sock is None:
             try:
-                data = os.read(fd, 8192)
+                sock = connect()
+                log("connected to %s:%d" % (SPEAKER, SND_PORT))
+                streaming_silence = False
+                warned = False
             except OSError as exc:
-                log("read error: %s" % exc)
-                break
-            if not data:
-                log("pipe closed")
-                break
+                if not warned:
+                    log("speaker unavailable: %s (retrying)" % exc)
+                    warned = True
+                time.sleep(RETRY_SECONDS)
+                continue
 
-            if sock is None:
-                try:
-                    sock = socket.create_connection((SPEAKER, SND_PORT), timeout=3)
-                    sock.settimeout(3)
-                    log("connected to %s:%d" % (SPEAKER, SND_PORT))
-                except OSError as exc:
-                    if not getattr(main, "_warned", False):
-                        log("speaker unavailable: %s (dropping audio)" % exc)
-                        main._warned = True
-                    sock = None
-                    continue
-
+        ready, _, _ = select.select([fd], [], [], 0.02)
+        data = b""
+        if ready:
             try:
-                sock.sendall(data)
-            except OSError as exc:
-                log("send failed: %s" % exc)
-                try:
-                    sock.close()
-                except OSError:
-                    pass
-                sock = None
+                data = os.read(fd, BLOCK)
+            except BlockingIOError:
+                data = b""
+
+        if not data:
+            data = silence
+            if not streaming_silence:
+                log("idle, keeping the stream alive with silence")
+                streaming_silence = True
+        elif streaming_silence:
+            log("audio resume")
+            streaming_silence = False
+
         try:
-            os.close(fd)
-        except OSError:
-            pass
-        if sock is not None:
+            sock.sendall(data)
+        except OSError as exc:
+            log("send failed: %s" % exc)
             try:
                 sock.close()
             except OSError:
                 pass
-        time.sleep(0.5)
+            sock = None
+            time.sleep(0.5)
 
 
 if __name__ == "__main__":
