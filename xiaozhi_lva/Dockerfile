@@ -52,6 +52,11 @@ RUN SITE=$(/opt/lva/venv/bin/python -c 'import site; print(site.getsitepackages(
         && mv "${f%.*}.tmp.flac" "${f%.*}.flac"; \
     done
 
+# 0.8 s of mpv audio buffer is too tight for this PulseAudio setup: the sink
+# underruns mid-sentence and the listener hears a word split in two.
+RUN sed -i 's/^_AUDIO_BUFFER_SECS = 0.8/_AUDIO_BUFFER_SECS = 2.0/' \
+        /opt/lva/venv/lib/python3.11/site-packages/linux_voice_assistant/player/libmpv.py
+
 # Fail fast when a TTS URL stalls (default is 60s) and keep ytdl_hook out of the way.
 RUN mkdir -p /root/.config/mpv \
  && printf '%s\n' \
