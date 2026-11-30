@@ -77,16 +77,20 @@ $M volume 24  # 喇叭音量 0-30
 
 | 方案 | 说明 |
 |---|---|
+| **Linux Voice Assistant** ⭐ | 官方继任方案，本地唤醒词 + ESPHome 协议自动发现。部署见 [`lva/README.md`](lva/README.md)，一键脚本 `lva/install-lva.sh` |
 | **Wyoming Satellite** | 卫星进程用 `--mic-command` 连 `:9000` 拉流、`--snd-command` 连 `:9001` 送流；容器/主机需能访问音箱 |
-| **Linux Voice Assistant** | LVA 只认 PulseAudio/PipeWire 设备，需要用 `module-pipe-source` / `module-pipe-sink` 把 TCP 流包成虚拟声卡 |
 | **自建桥** | 直接读 `:9000`、写 `:9001`，接任意 ASR/唤醒词流水线 |
 
 数据格式固定，无需协商：
 
 ```
 :9000  8ch 16000Hz S16_LE   每帧 16 字节/声道，帧长 16*8=128 字节
-:9001  1ch 22050Hz S16_LE
+:9001  1ch 22050Hz S16_LE   （Wyoming 模式）
+       2ch 48000Hz S16_LE   （LVA 模式，改 config.env 后 restart）
 ```
+
+> 切到 LVA 时把 `/userdata/xiaozhi-mic/config.env` 写成
+> `SND_RATE=48000` / `SND_CHANNELS=2`，再 `xiaozhi-mic.sh restart`。
 
 ## FAQ
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=Linux Voice Assistant (Xiaozhi speaker TCP audio bridge)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/lva
+Environment=SPEAKER_HOST=192.168.101.254
+Environment=PULSE_SERVER=unix:/run/lva/pulse.sock
+ExecStart=/opt/lva/start-lva.sh --name xiaozhi-lva --audio-input-device "Unix FIFO source /run/lva/mic.pipe" --audio-output-device pulse/xiaozhi_out --wake-model okay_nabu --port 6053 --preferences-file /opt/lva/data/preferences.json --enable-sendspin-bridge 0
+Restart=always
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
