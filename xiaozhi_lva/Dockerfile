@@ -38,6 +38,20 @@ RUN mkdir -p /opt/lva \
  && cp -a /opt/lva/src/sounds/. "${SITE}/sounds/" \
  && rm -rf /tmp/lva.tar.gz /tmp/linux-voice-assistant-*
 
+# Re-encode the built-in sounds for this speaker: 48 kHz stereo, -9 dB peak
+# (the analog stage clips near full scale), 10 ms fades so nothing clicks, and
+# silent head/tail padding -- a 0.95 s cue is shorter than the 300 ms ALSA
+# buffer, so without padding the start fill-up eats the cue itself.
+RUN SITE=$(/opt/lva/venv/bin/python -c 'import site; print(site.getsitepackages()[0])') \
+ && cd "${SITE}/sounds" \
+ && for f in *.flac *.wav; do \
+        [ -e "$f" ] || continue; \
+        ffmpeg -y -v error -i "$f" \
+            -af "volume=-9dB,afade=t=in:st=0:d=0.01,areverse,afade=t=in:st=0:d=0.01,areverse,adelay=250|250,apad=pad_dur=0.4" \
+            -ar 48000 -ac 2 -c:a flac "${f%.*}.tmp.flac" \
+        && mv "${f%.*}.tmp.flac" "${f%.*}.flac"; \
+    done
+
 # Fail fast when a TTS URL stalls (default is 60s) and keep ytdl_hook out of the way.
 RUN mkdir -p /root/.config/mpv \
  && printf '%s\n' \
