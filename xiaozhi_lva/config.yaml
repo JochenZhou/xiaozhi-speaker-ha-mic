@@ -1,0 +1,33 @@
+name: Xiaozhi LVA Bridge
+version: "1.0.0"
+slug: xiaozhi_lva
+description: >-
+  Linux Voice Assistant bridge for the Glodon Xiaozhi speaker. Pulls the
+  speaker's raw multi-channel PCM over TCP, exposes it to LVA through an
+  internal PulseAudio pipe, and plays TTS back to the speaker.
+url: https://github.com/JochenZhou/xiaozhi-speaker-ha-mic
+arch:
+  - amd64
+  - aarch64
+host_network: true
+init: false
+startup: application
+boot: auto
+map:
+  - addon_config:rw
+options:
+  speaker_host: 192.168.101.254
+  mic_port: 9000
+  snd_port: 9001
+  name: xiaozhi-lva
+  wake_model: okay_nabu
+  port: 6053
+  debug: false
+schema:
+  speaker_host: str
+  mic_port: port
+  snd_port: port
+  name: str
+  wake_model: str
+  port: port
+  debug: bool

@@ -1,0 +1,46 @@
+ARG BUILD_FROM
+FROM ${BUILD_FROM}
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LVA_VERSION=1.0.0 \
+    PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    SPEAKER_HOST=192.168.101.254
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        python3 \
+        python3-venv \
+        python3-pip \
+        pulseaudio \
+        libpulse0 \
+        libasound2 \
+        libmpv2 \
+        ffmpeg \
+        curl \
+        ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# Linux Voice Assistant is not published on PyPI - install from source.
+# gh-proxy is used because the tarball is fetched from GitHub during build.
+ARG LVA_TARBALL=https://gh-proxy.com/https://github.com/OHF-Voice/linux-voice-assistant/archive/refs/heads/main.tar.gz
+
+RUN mkdir -p /opt/lva \
+ && curl -fsSL --retry 3 "$LVA_TARBALL" -o /tmp/lva.tar.gz \
+ && tar xzf /tmp/lva.tar.gz -C /tmp \
+ && mv /tmp/linux-voice-assistant-* /opt/lva/src \
+ && python3 -m venv /opt/lva/venv \
+ && SETUPTOOLS_SCM_PRETEND_VERSION=${LVA_VERSION} \
+        /opt/lva/venv/bin/pip install --no-cache-dir -i "${PIP_INDEX_URL}" /opt/lva/src \
+ && SITE=$(/opt/lva/venv/bin/python -c 'import site; print(site.getsitepackages()[0])') \
+ && cp -a /opt/lva/src/wakewords/. "${SITE}/wakewords/" \
+ && cp -a /opt/lva/src/sounds/. "${SITE}/sounds/" \
+ && rm -rf /tmp/lva.tar.gz /tmp/linux-voice-assistant-*
+
+COPY rootfs /
+
+RUN chmod +x /opt/lva/start-lva.sh /opt/lva/mic_bridge.py /opt/lva/spk_bridge.py \
+ && chmod +x /etc/services.d/lva/run
+
+CMD ["/init"]
