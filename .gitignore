@@ -1,0 +1,9 @@
+# 临时文件
+*.log
+*.pid
+*.tmp
+
+# 编辑器
+.DS_Store
+.idea/
+.vscode/
