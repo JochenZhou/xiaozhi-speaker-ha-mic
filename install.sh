@@ -20,7 +20,13 @@ for arg in "$@"; do
         --start) START=1 ;;
         --uninstall) UNINSTALL=1 ;;
         -h|--help)
-            sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+            cat <<'USAGE'
+xiaozhi-mic installer
+
+  ./install.sh               install into /userdata/xiaozhi-mic
+  ./install.sh --start       install and take the microphone now
+  ./install.sh --uninstall   stop serving and remove /userdata/xiaozhi-mic
+USAGE
             exit 0
             ;;
         *) echo "unknown option: $arg" >&2; exit 1 ;;

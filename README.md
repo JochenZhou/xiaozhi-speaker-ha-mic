@@ -30,11 +30,17 @@ HA 侧的语音卫星（Wyoming Satellite / Linux Voice Assistant / 自建桥）
 
 ## 快速开始
 
-在音箱上一条命令搞定（自动下载 + 安装 + 立即接管麦克风）：
+在**任意一台能上网的电脑**上执行（自动下载 → 上传 → 安装 → 立即接管麦克风）：
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/JochenZhou/xiaozhi-speaker-ha-mic/main/install.sh | sh -s -- --start
+cd /tmp && curl -fsSLO https://raw.githubusercontent.com/JochenZhou/xiaozhi-speaker-ha-mic/main/install.sh \
+  && curl -fsSLO https://raw.githubusercontent.com/JochenZhou/xiaozhi-speaker-ha-mic/main/xiaozhi-mic.sh \
+  && scp install.sh xiaozhi-mic.sh root@192.168.101.254:/tmp/ \
+  && ssh root@192.168.101.254 'sh /tmp/install.sh --start'
 ```
+
+> 音箱自带的 BusyBox `wget` 不支持 https，所以不能直接在音箱上 `curl | sh`，
+> 需要借助电脑中转一次。
 
 看到下面输出即成功：
 
@@ -45,7 +51,7 @@ volume 20/30
 note   speaker_app stopped - run '.../xiaozhi-mic.sh stop' to restore it
 ```
 
-离线安装（先把两个文件传上去）：
+已经拿到文件时，只要后两步：
 
 ```sh
 scp install.sh xiaozhi-mic.sh root@192.168.101.254:/tmp/ && \
