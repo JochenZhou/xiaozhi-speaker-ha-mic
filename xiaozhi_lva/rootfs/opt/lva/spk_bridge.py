@@ -4,11 +4,19 @@
 Data is forwarded unchanged: 48 kHz / stereo / S16_LE, which is what the
 speaker's device accepts natively.
 
-The speaker keeps one long-lived `aplay` per TCP connection.  If the stream
-goes quiet the ALSA buffer runs dry (XRUN); the next playback then has to
-refill the 600 ms buffer before DMA restarts, which the listener hears as a
-click, a gap and a short stall.  So we never stop sending: with nothing to play
-we stream silence, keeping `aplay` RUNNING so real audio joins a live stream.
+Two things matter for clean audio:
+
+* The speaker keeps one long-lived ``aplay`` per TCP connection.  If the stream
+  goes quiet its ALSA buffer runs dry (XRUN) and the next playback starts with a
+  click and a refill stall, so we keep sending: with nothing to play we stream
+  silence.
+* Flow control is done by the kernel, not in userspace.  A small ``SO_SNDBUF``
+  plus a blocking ``sendall`` is exactly the rate the speaker consumes.  The
+  earlier userspace pacing let the pipe back up, which stalled PulseAudio's pipe
+  sink and made *it* insert silence -- heard as a word being split in two.
+
+PulseAudio writes the pipe in bursts, so a gap of a few tens of milliseconds is
+normal; only a longer gap counts as "nothing to play".
 """
 import fcntl
 import os
@@ -21,10 +29,12 @@ SPEAKER = os.environ.get("SPEAKER_HOST", "192.168.101.254")
 SND_PORT = int(os.environ.get("SPEAKER_SND_PORT", "9001"))
 PIPE = os.environ.get("SND_PIPE", "/run/lva/spk.pipe")
 BLOCK = int(os.environ.get("SND_BLOCK_BYTES", "8192"))
-# 48 kHz * 2 ch * 2 bytes: what the speaker consumes per second.
-BYTES_PER_SECOND = int(os.environ.get("SND_BYTES_PER_SECOND", "192000"))
-# Grow the kernel FIFO buffer so PulseAudio's bursty writes never block.
+# Kernel flow-control window: about 0.33 s of 48k/stereo/s16 audio.
+SNDBUF = int(os.environ.get("SND_SNDBUF", str(64 * 1024)))
+# Grow the kernel FIFO buffer so PulseAudio's writes never block.
 PIPE_BYTES = int(os.environ.get("SND_PIPE_BYTES", str(256 * 1024)))
+# A gap shorter than this is a normal PulseAudio write burst, not silence.
+KEEPALIVE_GAP = float(os.environ.get("SND_KEEPALIVE_GAP", "0.1"))
 RETRY_SECONDS = 2.0
 REPORT_SECONDS = 10.0
 
@@ -37,6 +47,7 @@ def log(msg):
 def connect():
     sock = socket.create_connection((SPEAKER, SND_PORT), timeout=5)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SNDBUF)
     sock.settimeout(30)
     return sock
 
@@ -52,12 +63,13 @@ def main():
         log("pipe buffer set to %d bytes" % PIPE_BYTES)
     except OSError as exc:
         log("pipe resize failed: %s" % exc)
+
     silence = bytes(BLOCK)
     sock = None
     streaming_silence = False
     warned = False
-    pace_at = time.monotonic()
-    report_at = pace_at
+    last_audio_at = time.monotonic()
+    report_at = last_audio_at
     pipe_bytes = 0
     log("pipe opened")
 
@@ -68,6 +80,7 @@ def main():
                 log("connected to %s:%d" % (SPEAKER, SND_PORT))
                 streaming_silence = False
                 warned = False
+                last_audio_at = time.monotonic()
             except OSError as exc:
                 if not warned:
                     log("speaker unavailable: %s (retrying)" % exc)
@@ -75,7 +88,7 @@ def main():
                 time.sleep(RETRY_SECONDS)
                 continue
 
-        ready, _, _ = select.select([fd], [], [], 0.02)
+        ready, _, _ = select.select([fd], [], [], 0.01)
         data = b""
         if ready:
             try:
@@ -83,18 +96,21 @@ def main():
             except BlockingIOError:
                 data = b""
 
-        if not data:
+        if data:
+            pipe_bytes += len(data)
+            last_audio_at = time.monotonic()
+            if streaming_silence:
+                log("audio resume")
+                streaming_silence = False
+        else:
+            if time.monotonic() - last_audio_at < KEEPALIVE_GAP:
+                # Short gap: aplay's buffer rides it out; never inject silence
+                # into the middle of a sentence.
+                continue
             data = silence
             if not streaming_silence:
                 log("idle, keeping the stream alive with silence")
                 streaming_silence = True
-        elif streaming_silence:
-            log("audio resume")
-            streaming_silence = False
-        else:
-            pipe_bytes += len(data)
-
-        if streaming_silence:
             pipe_bytes = 0
             report_at = time.monotonic()
 
@@ -108,20 +124,11 @@ def main():
                 pass
             sock = None
             time.sleep(0.5)
-            pace_at = time.monotonic()
             continue
 
-        # Pace to the speaker's consumption rate. Without this the socket
-        # buffer accumulates seconds of silence and TTS comes out late.
-        pace_at += len(data) / BYTES_PER_SECOND
         now = time.monotonic()
-        if pace_at > now:
-            time.sleep(pace_at - now)
-        else:
-            pace_at = now
-
         if pipe_bytes and now - report_at >= REPORT_SECONDS:
-            log("real audio %.0f B/s (needed %d)" % (pipe_bytes / (now - report_at), BYTES_PER_SECOND))
+            log("real audio %.0f B/s" % (pipe_bytes / (now - report_at)))
             pipe_bytes = 0
             report_at = now
 
