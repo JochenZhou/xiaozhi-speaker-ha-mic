@@ -1,4 +1,4 @@
-ARG BUILD_FROM
+ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base-debian:bookworm
 FROM ${BUILD_FROM}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -42,5 +42,3 @@ COPY rootfs /
 
 RUN chmod +x /opt/lva/start-lva.sh /opt/lva/mic_bridge.py /opt/lva/spk_bridge.py \
  && chmod +x /etc/services.d/lva/run
-
-CMD ["/init"]
