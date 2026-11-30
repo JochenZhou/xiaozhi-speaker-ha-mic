@@ -10,6 +10,7 @@ refill the 600 ms buffer before DMA restarts, which the listener hears as a
 click, a gap and a short stall.  So we never stop sending: with nothing to play
 we stream silence, keeping `aplay` RUNNING so real audio joins a live stream.
 """
+import fcntl
 import os
 import select
 import socket
@@ -22,7 +23,10 @@ PIPE = os.environ.get("SND_PIPE", "/run/lva/spk.pipe")
 BLOCK = int(os.environ.get("SND_BLOCK_BYTES", "8192"))
 # 48 kHz * 2 ch * 2 bytes: what the speaker consumes per second.
 BYTES_PER_SECOND = int(os.environ.get("SND_BYTES_PER_SECOND", "192000"))
+# Grow the kernel FIFO buffer so PulseAudio's bursty writes never block.
+PIPE_BYTES = int(os.environ.get("SND_PIPE_BYTES", str(256 * 1024)))
 RETRY_SECONDS = 2.0
+REPORT_SECONDS = 10.0
 
 
 def log(msg):
@@ -43,11 +47,18 @@ def main():
 
     # Non-blocking, so "nothing to play" is distinguishable from "waiting".
     fd = os.open(PIPE, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, PIPE_BYTES)
+        log("pipe buffer set to %d bytes" % PIPE_BYTES)
+    except OSError as exc:
+        log("pipe resize failed: %s" % exc)
     silence = bytes(BLOCK)
     sock = None
     streaming_silence = False
     warned = False
     pace_at = time.monotonic()
+    report_at = pace_at
+    pipe_bytes = 0
     log("pipe opened")
 
     while True:
@@ -80,6 +91,12 @@ def main():
         elif streaming_silence:
             log("audio resume")
             streaming_silence = False
+        else:
+            pipe_bytes += len(data)
+
+        if streaming_silence:
+            pipe_bytes = 0
+            report_at = time.monotonic()
 
         try:
             sock.sendall(data)
@@ -102,6 +119,11 @@ def main():
             time.sleep(pace_at - now)
         else:
             pace_at = now
+
+        if pipe_bytes and now - report_at >= REPORT_SECONDS:
+            log("real audio %.0f B/s (needed %d)" % (pipe_bytes / (now - report_at), BYTES_PER_SECOND))
+            pipe_bytes = 0
+            report_at = now
 
 
 if __name__ == "__main__":
