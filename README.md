@@ -71,6 +71,21 @@ $M volume 24  # 喇叭音量 0-30
 配置改 `/userdata/xiaozhi-mic/config.env`（端口、采样率、声道数、设备名），
 改完 `restart` 生效。
 
+
+## 加载项安装（推荐）
+
+在 Home Assistant 里：
+
+1. 「设置 → 加载项 → 加载项商店」右上角 **⋮ → 仓库**，填入
+   `https://github.com/JochenZhou/xiaozhi-speaker-ha-mic`
+2. 搜索 **Xiaozhi LVA Bridge** → 安装 → 启动
+3. 十几秒后会出现 ESPHome 设备 `xiaozhi-lva`（没出现就手动添加：
+   主机填 HA 的局域网 IP，端口 6053）
+4. 设备页面把 **Assistant** 选成你的语音管道，对音箱说唤醒词即可
+
+加载项内部包含 Linux Voice Assistant、PulseAudio 和两个 TCP 桥，
+不需要在主机上装任何东西；音箱侧仍需先执行 `xiaozhi-mic.sh start`。
+
 ## 接到 Home Assistant
 
 音箱只提供"哑管道"，上层任选：
