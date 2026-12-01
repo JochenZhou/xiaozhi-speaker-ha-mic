@@ -172,7 +172,12 @@ cmd_start() {
     done
 
     kill_serving
-    stop_speaker
+    # In HA-wrapper mode the process called speaker_app is the boot wrapper
+    # itself; stopping it would kill the wrapper and its supervisor. The
+    # wrapper sets NO_STOP_SPEAKER=1 because the stock app is not running.
+    if [ "${NO_STOP_SPEAKER:-0}" != 1 ]; then
+        stop_speaker
+    fi
     # The LVA bridge extracts channel 0; on this codec that channel's ADC gain
     # defaults to 0 after the stock app is stopped. Keep it at 3 so a mic
     # service restart cannot silently deafen wake-word detection.
