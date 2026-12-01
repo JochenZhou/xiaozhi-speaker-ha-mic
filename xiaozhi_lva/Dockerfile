@@ -41,13 +41,14 @@ RUN mkdir -p /opt/lva \
 # Re-encode the built-in sounds for this speaker: 48 kHz stereo, -6 dB peak
 # (the analog stage clips near full scale) and 10 ms fades so nothing clicks.
 # No head padding: LVA only starts listening after the file ends, so a silent
-# lead-in is heard as lag.  A short tail pad keeps the last sample from cutting.
+# lead-in is heard as lag.  Do not add a tail pad: the source cue already
+# contains a natural 257 ms ending, and extra padding delays the listening phase.
 RUN SITE=$(/opt/lva/venv/bin/python -c 'import site; print(site.getsitepackages()[0])') \
  && cd "${SITE}/sounds" \
  && for f in *.flac *.wav; do \
         [ -e "$f" ] || continue; \
         ffmpeg -y -v error -i "$f" \
-            -af "volume=-6dB,afade=t=in:st=0:d=0.01,areverse,afade=t=in:st=0:d=0.01,areverse,apad=pad_dur=0.25" \
+            -af "volume=-6dB,afade=t=in:st=0:d=0.01,areverse,afade=t=in:st=0:d=0.01,areverse" \
             -ar 48000 -ac 2 -c:a flac "${f%.*}.tmp.flac" \
         && mv "${f%.*}.tmp.flac" "${f%.*}.flac"; \
     done
