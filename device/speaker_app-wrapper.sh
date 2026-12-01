@@ -80,5 +80,10 @@ log "wrapper: xiaozhi-mic rc=$?"
 /userdata/xiaozhi-keys/start-keys.sh >>"$LOG" 2>&1
 log "wrapper: start-keys rc=$?"
 
-# Keep the S99speaker supervisor from restarting us.
-while :; do sleep 60; done
+# Keep the supervisor from restarting us, and re-check the key/LED daemons:
+# on this box keysd can die while the wrapper survives, which makes the
+# physical buttons silently stop working.
+while :; do
+  sleep 15
+  /userdata/xiaozhi-keys/start-keys.sh >/dev/null 2>&1
+done
