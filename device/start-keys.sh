@@ -15,7 +15,21 @@ amixer -c 0 cset numid=13 3 >/dev/null 2>&1
 
 running() { ps | grep -v grep | grep -q "$1"; }
 
-if ! running "$BASE/keysd.sh"; then
+keysd_running() {
+  [ -s "$BASE/keysd.pid" ] || return 1
+  local pid
+  pid=$(cat "$BASE/keysd.pid" 2>/dev/null)
+  [ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+  tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q "$BASE/keysd.sh"
+}
+
+if ! keysd_running; then
+  # If the parent died, its event-reader children can survive and keep the
+  # old FIFO/device open; kill only real script processes (BusyBox ps shows
+  # them as "{keysd.sh}"), never the SSH command that invoked this script.
+  for p in $(ps | grep '{keysd.sh}' | grep -v grep | awk '{print $1}'); do
+    kill -9 "$p" 2>/dev/null
+  done
   setsid "$BASE/keysd.sh" >>"$BASE/keysd.out" 2>&1 &
 fi
 if ! running "$BASE/ledd.sh"; then

@@ -10,8 +10,24 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 BASE=/userdata/xiaozhi-keys
 MIC=/userdata/xiaozhi-mic/xiaozhi-mic.sh
 FIFO=$BASE/keys.fifo
+PIDFILE=$BASE/keysd.pid
 mkdir -p "$BASE"
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$BASE/keysd.log"; }
+
+# The old daemon could die while its event-reader children stayed alive, so a
+# plain `ps | grep keysd.sh` in start-keys.sh used to think it was still
+# running and never restart the parent. Keep a pid file and only trust a live
+# parent process; start-keys.sh uses the same file.
+if [ -s "$PIDFILE" ]; then
+  old=$(cat "$PIDFILE" 2>/dev/null)
+  if [ -n "$old" ] && [ -d "/proc/$old" ] && \
+     tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null | grep -q "$BASE/keysd.sh"; then
+    log "already running pid=$old"
+    exit 0
+  fi
+fi
+echo $$ >"$PIDFILE"
+trap 'rm -f "$PIDFILE"' EXIT INT TERM
 
 beep() {
   [ -r "$BASE/beep.wav" ] || return 0
