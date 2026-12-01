@@ -29,6 +29,7 @@
 | `speaker_host` | `192.168.101.254` | 音箱 IP |
 | `mic_port` | `9000` | 音箱麦克风端口 |
 | `snd_port` | `9001` | 音箱回放端口 |
+| `led_port` | `9010` | 音箱灯光控制端口（设为 `0` 可关闭） |
 | `name` | `xiaozhi-lva` | HA 中的设备名 |
 | `wake_model` | `okay_nabu` | 唤醒词（microWakeWord 内置模型） |
 | `port` | `6053` | ESPHome API 端口 |

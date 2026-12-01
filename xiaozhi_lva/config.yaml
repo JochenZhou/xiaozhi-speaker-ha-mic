@@ -1,5 +1,5 @@
 name: Xiaozhi LVA Bridge
-version: "1.0.9"
+version: "1.1.0"
 slug: xiaozhi_lva
 description: >-
   Linux Voice Assistant bridge for the Glodon Xiaozhi speaker. Pulls the
@@ -19,6 +19,7 @@ options:
   speaker_host: 192.168.101.254
   mic_port: 9000
   snd_port: 9001
+  led_port: 9010
   name: xiaozhi-lva
   mac_address: b2:f6:26:8f:3c:22
   wake_model: okay_nabu
@@ -28,6 +29,7 @@ schema:
   speaker_host: str
   mic_port: port
   snd_port: port
+  led_port: port
   name: str
   mac_address: str
   wake_model: str

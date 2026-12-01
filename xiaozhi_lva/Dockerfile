@@ -73,4 +73,4 @@ RUN mkdir -p /root/.config/mpv \
 COPY rootfs /
 
 RUN chmod +x /opt/lva/start-lva.sh /opt/lva/mic_bridge.py /opt/lva/spk_bridge.py \
- && chmod +x /etc/services.d/lva/run
+ && chmod +x /opt/lva/led_events.py /etc/services.d/lva/run /etc/services.d/led-events/run
