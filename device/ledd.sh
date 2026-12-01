@@ -17,13 +17,15 @@ all_off() { setled redled 0; setled greenled 0; setled blueled 0; }
 state_now() { cat "$BASE/state" 2>/dev/null || echo idle; }
 
 # Ease-in/ease-out brightness table; LED brightness is not linear to the eye.
-BREATH="0 2 8 18 32 50 72 96 120 144 166 184 196 200 200 196 184 166 144 120 96 72 50 32 18 8 2 0"
+BREATH="0 0 1 2 4 8 16 28 44 64 88 116 148 180 210 234 250 255 255 250 234 210 180 148 116 88 64 44 28 16 8 4 2 1 0"
 breathe() {
-  # $1 = led, $2 = step seconds, $3 = state that keeps it running
+  # $1 = led, $2 = step seconds, $3 = state that keeps it running,
+  # $4 = optional brightness cap (default 255)
+  cap=${4:-255}
   while [ "$(state_now)" = "$3" ]; do
     for b in $BREATH; do
       [ "$(state_now)" = "$3" ] || return 0
-      setled "$1" "$b"
+      setled "$1" $((b * cap / 255))
       sleep "$2"
     done
   done
@@ -44,8 +46,9 @@ while :; do
   last=$st
   case "$st" in
     idle|off)
-      # Low green: visible in the dark, but does not compete with speech.
-      all_off; setled greenled 32; sleep 0.25 ;;
+      # Slow, dim green breathing = standby. Brightness is capped so it is
+      # visible in the dark without competing with speech.
+      all_off; breathe greenled 0.12 idle 64 ;;
     muted)
       # Mic mute overrides all assistant states: amber = red + green.
       all_off; setled redled 255; setled greenled 72; sleep 0.25 ;;
@@ -54,7 +57,7 @@ while :; do
       all_off; setled blueled $ON; sleep 0.1 ;;
     listening)
       # Slow blue breathing = microphone is live.
-      all_off; breathe blueled 0.07 listening ;;
+      all_off; breathe blueled 0.09 listening ;;
     disconnected)
       # HA link lost: red twinkle until zeroconf reports connected.
       all_off; setled redled 255; sleep 0.12
@@ -77,7 +80,7 @@ while :; do
       done ;;
     speaking)
       # Green breathing while TTS is speaking.
-      all_off; breathe greenled 0.05 speaking ;;
+      all_off; breathe greenled 0.08 speaking ;;
     *)
       all_off; sleep 0.3 ;;
   esac
