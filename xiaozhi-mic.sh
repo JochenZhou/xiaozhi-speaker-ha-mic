@@ -43,7 +43,11 @@ AMIXER=${AMIXER:-/usr/bin/amixer}
 SPEAKER_INIT=${SPEAKER_INIT:-/etc/init.d/S99speaker.sh}
 SPEAKER_PROC=${SPEAKER_PROC:-speaker_app}
 CAPTURE_STATUS=${CAPTURE_STATUS:-/proc/asound/card0/pcm0c/sub0/status}
-VOL_CONTROLS="DAC HPOUT Left Volume|DAC HPOUT Right Volume"
+# The audible path is the codec digital master (0-99, 0.4 dB/step); the DAC HPOUT
+# mixer only feeds the headphone jack and was previously adjusted with no effect.
+VOL_CONTROLS="Master Playback Volume"
+VOL_MAX=30
+VOL_HW_MAX=99
 
 log() {
     [ -d "$BASE_DIR" ] || return 0
@@ -122,6 +126,12 @@ write_conf() {
 $MIC_PORT stream tcp nowait root $ARECORD arecord -D $MIC_DEVICE -f S16_LE -r $MIC_RATE -c $MIC_CHANNELS -t raw -q
 $SND_PORT stream tcp nowait root $APLAY aplay -D $SND_DEVICE -f S16_LE -r $SND_RATE -c $SND_CHANNELS -t raw -q $APLAY_TUNING -
 EOF
+    # Lamp/button state endpoint lives in xiaozhi-keys. Since kill_serving()
+    # kills every inetd, it must be served by this generated config too.
+    KEYS_DIR=${KEYS_DIR:-/userdata/xiaozhi-keys}
+    if [ -x "$KEYS_DIR/lamp-handler.sh" ]; then
+        echo "9010 stream tcp nowait root $KEYS_DIR/lamp-handler.sh" >>"$CONF"
+    fi
 }
 
 vol_numid() {
@@ -134,8 +144,10 @@ vol_get() {
     for name in $VOL_CONTROLS; do
         id=$(vol_numid "$name")
         [ -n "$id" ] || continue
-        "$AMIXER" -c 0 cget numid="$id" 2>/dev/null | sed -n 's/^ *: values=\([0-9][0-9]*\).*/\1/p' | head -n 1
+        hw=$("$AMIXER" -c 0 cget numid="$id" 2>/dev/null | sed -n 's/^ *: values=\([0-9][0-9]*\).*/\1/p' | head -n 1)
         IFS=$old_ifs
+        [ -n "$hw" ] || return 1
+        echo $(( (hw * VOL_MAX + VOL_HW_MAX / 2) / VOL_HW_MAX ))
         return 0
     done
     IFS=$old_ifs
@@ -145,9 +157,10 @@ vol_get() {
 vol_set() {
     old_ifs=$IFS
     IFS='|'
+    hw=$(( ($1 * VOL_HW_MAX + VOL_MAX / 2) / VOL_MAX ))
     for name in $VOL_CONTROLS; do
         id=$(vol_numid "$name")
-        [ -n "$id" ] && "$AMIXER" -c 0 cset numid="$id" "$1" >/dev/null 2>&1
+        [ -n "$id" ] && "$AMIXER" -c 0 cset numid="$id" "$hw,$hw" >/dev/null 2>&1
     done
     IFS=$old_ifs
 }
