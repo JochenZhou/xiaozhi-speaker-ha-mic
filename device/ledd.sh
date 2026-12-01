@@ -43,12 +43,12 @@ while :; do
       # Instant acknowledgement; the local chime plays at the same time.
       all_off; setled blueled 1; sleep 0.4 ;;
     listening)
-      # Microphone is live: slow blue pulse.
+      # Microphone is live: even, faster blue blink (50% duty).
       all_off
       while [ "$(state_now)" = listening ] && ! muted_now; do
-        setled blueled 1; sleep 1.0
+        setled blueled 1; sleep 0.45
         [ "$(state_now)" = listening ] || break
-        setled blueled 0; sleep 0.6
+        setled blueled 0; sleep 0.45
       done ;;
     thinking)
       # Pipeline is thinking: fast blue blink.
