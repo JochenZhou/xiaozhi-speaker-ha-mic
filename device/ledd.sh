@@ -52,16 +52,21 @@ while :; do
       done
       echo idle >"$BASE/state" ;;
     thinking)
+      # Fast blue blink while the pipeline is thinking.
       all_off
       while [ "$(state_now)" = thinking ]; do
-        setled blueled $ON; sleep 0.25
-        setled blueled 0;   sleep 0.25
+        setled blueled $ON; sleep 0.1
+        setled blueled 0;   sleep 0.1
       done ;;
     speaking)
+      # Green breathing while TTS is speaking (ease-in/ease-out table).
       all_off
       while [ "$(state_now)" = speaking ]; do
-        setled greenled $ON; sleep 0.2
-        setled greenled 0;   sleep 0.2
+        for b in 0 2 8 18 32 50 72 96 120 144 166 184 196 200 200 196 184 166 144 120 96 72 50 32 18 8 2 0; do
+          [ "$(state_now)" = speaking ] || break
+          setled greenled "$b"
+          sleep 0.05
+        done
       done ;;
     *)
       all_off; sleep 0.3 ;;
