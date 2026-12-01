@@ -72,5 +72,10 @@ RUN mkdir -p /root/.config/mpv \
 
 COPY rootfs /
 
+# libmpv was measured to stutter on this setup while paplay with identical
+# PCM was smooth. Replace the player backend at image build time.
+COPY rootfs/opt/lva/paplay_player.py \
+        /opt/lva/venv/lib/python3.11/site-packages/linux_voice_assistant/player/libmpv.py
+
 RUN chmod +x /opt/lva/start-lva.sh /opt/lva/mic_bridge.py /opt/lva/spk_bridge.py \
  && chmod +x /opt/lva/led_events.py /etc/services.d/lva/run /etc/services.d/led-events/run
