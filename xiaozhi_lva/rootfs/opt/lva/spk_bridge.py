@@ -26,12 +26,10 @@ SNDBUF = int(os.environ.get("SND_SNDBUF", str(64 * 1024)))
 # Clamp the peer's receive window (~470 KB observed otherwise) so audio cannot
 # be buffered seconds ahead of the DAC.
 TCP_WINDOW_CLAMP = int(os.environ.get("SND_TCP_WINDOW_CLAMP", str(128 * 1024)))
-# Big FIFO: PulseAudio/mpv can write ahead without stalling on sendall.
-PIPE_BYTES = int(os.environ.get("SND_PIPE_BYTES", str(1024 * 1024)))
+# Keep the FIFO small: a big one lets a fast TTS burst queue seconds of audio.
+PIPE_BYTES = int(os.environ.get("SND_PIPE_BYTES", str(64 * 1024)))
 KEEPALIVE_GAP = float(os.environ.get("SND_KEEPALIVE_GAP", "0.1"))
 RETRY_SECONDS = 2.0
-BYTE_RATE = 48000 * 2 * 2  # 48 kHz stereo S16_LE
-BURST_BYTES = int(os.environ.get("SND_BURST_BYTES", str(64 * 1024)))
 
 
 def log(msg):
@@ -68,8 +66,6 @@ def main():
     streaming_silence = False
     warned = False
     last_audio_at = time.monotonic()
-    tokens = float(BURST_BYTES)
-    last_tick = time.monotonic()
     log("pipe opened")
 
     while True:
@@ -80,8 +76,6 @@ def main():
                 streaming_silence = False
                 warned = False
                 last_audio_at = time.monotonic()
-                tokens = float(BURST_BYTES)
-                last_tick = time.monotonic()
             except OSError as exc:
                 if not warned:
                     log("speaker unavailable: %s (retrying)" % exc)
@@ -99,12 +93,10 @@ def main():
 
         if data:
             last_audio_at = time.monotonic()
+            has_audio = data.count(0) != len(data)
             if streaming_silence:
-                log("audio resume")
+                log("audio resume (%d bytes, non_silent=%s)" % (len(data), has_audio))
                 streaming_silence = False
-                # First real chunk after idle leaves immediately.
-                tokens = float(BURST_BYTES)
-                last_tick = time.monotonic()
         else:
             if time.monotonic() - last_audio_at < KEEPALIVE_GAP:
                 # Short gap: let aplay's buffer ride it out, never inject
@@ -118,18 +110,8 @@ def main():
                 log("idle, keeping the stream alive with silence")
                 streaming_silence = True
 
-        # Pace at the DAC's byte rate. Backpressure from sendall is mirrored
-        # into the FIFO only after the bucket is empty, so mpv can keep ahead.
-        now = time.monotonic()
-        tokens = min(BURST_BYTES, tokens + (now - last_tick) * BYTE_RATE)
-        last_tick = now
-        if tokens < len(data):
-            time.sleep((len(data) - tokens) / BYTE_RATE)
-            tokens = 0.0
-            last_tick = time.monotonic()
-        else:
-            tokens -= len(data)
-
+        # Small FIFO + TCP backpressure keep latency bounded; pacing here just
+        # turns a fast TTS burst into seconds of queued audio.
         try:
             sock.sendall(data)
         except OSError as exc:

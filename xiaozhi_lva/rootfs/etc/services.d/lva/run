@@ -21,6 +21,8 @@ args=(
     --port "${PORT}"
     --preferences-file /data/preferences.json
     --enable-sendspin-bridge 0
+    --wakeup-sound /opt/lva/sounds/silence.wav
+    --continue-conversation-delay 1.5
 )
 
 if [ -n "${MAC}" ]; then
