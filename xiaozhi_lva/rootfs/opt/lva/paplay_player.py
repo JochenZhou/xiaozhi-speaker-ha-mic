@@ -3,7 +3,8 @@
 libmpv was measured to produce audible stutter on this setup while the exact
 same PCM played through paplay (or straight to the speaker) was smooth. This
 module keeps the LibMpvPlayer interface but decodes via ffmpeg and plays via
-paplay into the existing xiaozhi_out pipe sink.
+paplay into the existing xiaozhi_out pipe sink. ffmpeg decodes straight into
+paplay's stdin so playback starts without waiting for a full WAV conversion.
 """
 import logging
 import os
@@ -46,6 +47,7 @@ class LibMpvPlayer:
         self._duck_factor = 1.0
         self._lock = threading.Lock()
         self._proc = None
+        self._decoder = None
         self._thread = None
         self._done = None
         self._state = PlayerState.IDLE
@@ -84,29 +86,32 @@ class LibMpvPlayer:
             self._log.debug("volume update failed: %s", exc)
 
     def _prepare(self, url):
+        # Only fetch the source. Decoding is streamed into paplay by play(),
+        # so playback starts while ffmpeg is still decoding (saves ~200 ms).
         self._tmpdir = tempfile.mkdtemp(prefix="lva-paplay-")
-        raw = os.path.join(self._tmpdir, "input")
-        wav = os.path.join(self._tmpdir, "audio.wav")
+        source = os.path.join(self._tmpdir, "input")
         if url.startswith("http://") or url.startswith("https://"):
             subprocess.run(
-                ["curl", "-fsSL", "--max-time", "20", "-o", raw, url],
+                ["curl", "-fsSL", "--max-time", "20", "-o", source, url],
                 check=True, timeout=25,
             )
         else:
-            shutil.copyfile(url, raw)
-        subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-i", raw, "-ar", "48000", "-ac", "2",
-             "-c:a", "pcm_s16le", wav],
-            check=True, timeout=30,
-        )
-        return wav
+            shutil.copyfile(url, source)
+        return source
 
-    def _wait(self, proc, done):
+    def _wait(self, proc, decoder, done):
         proc.wait()
+        if decoder and decoder.poll() is None:
+            decoder.terminate()
+            try:
+                decoder.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                decoder.kill()
         with self._lock:
             if self._state != PlayerState.IDLE:
                 self._state = PlayerState.IDLE
             self._proc = None
+            self._decoder = None
         if self._tmpdir:
             shutil.rmtree(self._tmpdir, ignore_errors=True)
             self._tmpdir = None
@@ -118,49 +123,73 @@ class LibMpvPlayer:
 
     # -- public interface -------------------------------------------------
     def play(self, url, done_callback=None, stop_first=False):
+        started = time.monotonic()
         self.stop()
         self._state = PlayerState.LOADING
         self._done = done_callback
         try:
-            wav = self._prepare(url)
+            source = self._prepare(url)
         except Exception as exc:
             self._log.error("Playback failed: %s", exc)
             self._state = PlayerState.ERROR
             if done_callback:
                 done_callback()
             return
+        fetched = time.monotonic()
+        decoder = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-i", source, "-f", "s16le",
+             "-ar", "48000", "-ac", "2", "-"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        assert decoder.stdout is not None
         cmd = [
-            "paplay", "--device=" + _SINK,
+            "paplay", "--raw", "--format=s16le", "--rate=48000", "--channels=2",
+            "--device=" + _SINK,
             "--stream-name=" + _STREAM_NAME,
             "--volume=%d" % self._volume_raw(),
-            wav,
+            "/dev/stdin",
         ]
-        self._log.info("Playing via paplay: %s", url)
+        self._log.info("Playing via paplay: %s (fetch %.3fs)", url, fetched - started)
         try:
-            self._proc = subprocess.Popen(cmd, env=_pulse_env())
+            self._proc = subprocess.Popen(
+                cmd, stdin=decoder.stdout, env=_pulse_env(),
+                stderr=subprocess.DEVNULL,
+            )
+            decoder.stdout.close()
+            self._decoder = decoder
         except Exception as exc:
             self._log.error("Playback failed: %s", exc)
+            decoder.kill()
             self._state = PlayerState.ERROR
             if done_callback:
                 done_callback()
             return
         self._state = PlayerState.PLAYING
+        self._log.info("paplay started %.3fs after request", time.monotonic() - started)
         self._thread = threading.Thread(
-            target=self._wait, args=(self._proc, done_callback), daemon=True
+            target=self._wait, args=(self._proc, decoder, done_callback), daemon=True
         )
         self._thread.start()
 
     def stop(self, for_replacement=False):
         with self._lock:
             proc = self._proc
+            decoder = self._decoder
             self._state = PlayerState.IDLE
             self._proc = None
+            self._decoder = None
         if proc and proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        if decoder and decoder.poll() is None:
+            decoder.terminate()
+            try:
+                decoder.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                decoder.kill()
         if self._tmpdir:
             shutil.rmtree(self._tmpdir, ignore_errors=True)
             self._tmpdir = None
