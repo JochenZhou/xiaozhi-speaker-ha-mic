@@ -16,7 +16,7 @@ BASE=/userdata/xiaozhi-keys
 BIN=/userdata/speaker_app.bin
 MODE=$BASE/ha-mode
 LOG=$BASE/boot.log
-BOOT_VOLUME=${BOOT_VOLUME:-22}
+BOOT_VOLUME=${BOOT_VOLUME:-10}
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
 
