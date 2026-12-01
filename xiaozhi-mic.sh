@@ -173,6 +173,11 @@ cmd_start() {
 
     kill_serving
     stop_speaker
+    # The LVA bridge extracts channel 0; on this codec that channel's ADC gain
+    # defaults to 0 after the stock app is stopped. Keep it at 3 so a mic
+    # service restart cannot silently deafen wake-word detection.
+    "$AMIXER" -c 0 cset numid=12 3 >/dev/null 2>&1
+    "$AMIXER" -c 0 cset numid=13 3 >/dev/null 2>&1
     write_conf
 
     "$INETD" "$CONF" >/dev/null 2>&1 &
