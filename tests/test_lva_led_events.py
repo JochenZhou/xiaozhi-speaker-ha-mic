@@ -10,18 +10,22 @@ spec.loader.exec_module(module)
 
 def test_maps_lva_peripheral_states_to_speaker_led_states():
     assert module.map_event({"event": "snapshot", "data": {}}) == "idle"
-    assert module.map_event({"event": "wake_word_detected"}) == "listening"
+    assert module.map_event({"event": "wake_word_detected"}) == "wake"
     assert module.map_event({"event": "listening"}) == "listening"
+    assert module.map_event({"event": "speech_detected"}) == "listening"
     assert module.map_event({"event": "thinking"}) == "thinking"
     assert module.map_event({"event": "tts_speaking"}) == "speaking"
     assert module.map_event({"event": "tts_finished"}) == "idle"
-    assert module.map_event({"event": "pipeline_error"}) == "idle"
+    assert module.map_event({"event": "pipeline_error"}) == "error"
+    assert module.map_event({"event": "disconnected"}) == "disconnected"
+    assert module.map_event({"event": "zeroconf", "data": {"status": "connected"}}) == "idle"
 
 
 def test_lva_mute_uses_muted_lamp_state():
     assert module.map_event({"event": "muted", "data": {"muted": True}}) == "muted"
     assert module.map_event({"event": "muted", "data": {"muted": False}}) == "idle"
     assert module.map_event({"event": "snapshot", "data": {"muted": True}}) == "muted"
+    assert module.map_event({"event": "snapshot", "data": {"ha_connected": False}}) == "disconnected"
 
 
 def test_unknown_events_do_not_change_lamp_state():

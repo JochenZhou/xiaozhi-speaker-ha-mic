@@ -15,18 +15,41 @@ LED_PORT = int(os.environ.get("SPEAKER_LED_PORT", "9010"))
 def map_event(message):
     event = message.get("event")
     data = message.get("data") or {}
+    if not isinstance(data, dict):
+        data = {}
     if event == "snapshot":
-        return "muted" if data.get("muted") else "idle"
+        if data.get("muted"):
+            return "muted"
+        if data.get("ha_connected") is False:
+            return "disconnected"
+        state = str(data.get("state") or data.get("pipeline_state") or "")
+        return {
+            "wake_word": "wake",
+            "wake_word_detected": "wake",
+            "listening": "listening",
+            "speech_detected": "listening",
+            "thinking": "thinking",
+            "tts": "speaking",
+            "tts_speaking": "speaking",
+            "idle": "idle",
+            "pipeline_error": "error",
+        }.get(state, "idle")
     if event == "muted":
         return "muted" if data.get("muted", True) else "idle"
+    if event == "disconnected":
+        return "disconnected"
+    if event == "zeroconf":
+        return "idle" if data.get("status") == "connected" else None
+    # volume_muted is the speaker/HA volume, not the microphone switch.
     return {
-        "wake_word_detected": "listening",
+        "wake_word_detected": "wake",
         "listening": "listening",
+        "speech_detected": "listening",
         "thinking": "thinking",
         "tts_speaking": "speaking",
         "tts_finished": "idle",
         "idle": "idle",
-        "pipeline_error": "idle",
+        "pipeline_error": "error",
     }.get(event)
 
 
