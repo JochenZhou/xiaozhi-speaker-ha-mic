@@ -51,6 +51,8 @@ if [ ! -f "$MODE" ]; then
   LD_LIBRARY_PATH=/userdata/lib:/usr/lib:/oem/lib exec "$BIN" "$@"
 fi
 
+rm -f "$VOLFLAG"
+
 if ! network_up; then
   log "wrapper: bringing up vendor app for WiFi"
   start_vendor
@@ -63,6 +65,20 @@ if ! network_up; then
   if ! network_up; then
     log "wrapper: no network after 90s; keeping vendor app"
     while :; do sleep 60; done
+  fi
+  # The ALSA Master control is created by the vendor app, sometimes well
+  # after WiFi is up.  Set the boot volume here, while the vendor app still
+  # owns the mixer; otherwise the speaker can sit at 30/30 for tens of
+  # minutes until something else happens to open the control.
+  i=0
+  while [ "$i" -lt 30 ] && ! amixer -c 0 cget numid=56 >/dev/null 2>&1; do
+    sleep 1
+    i=$((i + 1))
+  done
+  if amixer -c 0 cget numid=56 >/dev/null 2>&1; then
+    /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >>"$LOG" 2>&1
+    log "wrapper: boot volume $BOOT_VOLUME set before stopping vendor"
+    touch "$VOLFLAG"
   fi
   log "wrapper: network up; stopping vendor app"
   stop_vendor
@@ -79,8 +95,7 @@ fi
 log "wrapper: starting HA bridge"
 NO_STOP_SPEAKER=1 /userdata/xiaozhi-mic/xiaozhi-mic.sh start >>"$LOG" 2>&1
 log "wrapper: xiaozhi-mic rc=$?"
-rm -f "$VOLFLAG"
-if amixer -c 0 cget numid=56 >/dev/null 2>&1; then
+if [ ! -f "$VOLFLAG" ] && amixer -c 0 cget numid=56 >/dev/null 2>&1; then
   /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >>"$LOG" 2>&1
   log "wrapper: boot volume $BOOT_VOLUME applied"
   touch "$VOLFLAG"
