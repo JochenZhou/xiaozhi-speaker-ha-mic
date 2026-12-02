@@ -88,23 +88,17 @@ $M volume 24  # 喇叭音量 0-30
 
 ## 接到 Home Assistant
 
-音箱只提供"哑管道"，上层任选：
-
-| 方案 | 说明 |
-|---|---|
-| **Linux Voice Assistant** ⭐ | 官方继任方案，本地唤醒词 + ESPHome 协议自动发现。部署见 [`lva/README.md`](lva/README.md)，一键脚本 `lva/install-lva.sh` |
-| **Wyoming Satellite** | 卫星进程用 `--mic-command` 连 `:9000` 拉流、`--snd-command` 连 `:9001` 送流；容器/主机需能访问音箱 |
-| **自建桥** | 直接读 `:9000`、写 `:9001`，接任意 ASR/唤醒词流水线 |
+音箱只提供"哑管道"，当前由 HA 上已安装的 `xiaozhi_lva` add-on 接入。
+本机不再保留 LVA / Wyoming 实验代码；如需自建上层，直接读 `:9000`、写 `:9001`。
 
 数据格式固定，无需协商：
 
 ```
 :9000  8ch 16000Hz S16_LE   每帧 16 字节/声道，帧长 16*8=128 字节
-:9001  1ch 22050Hz S16_LE   （Wyoming 模式）
-       2ch 48000Hz S16_LE   （LVA 模式，改 config.env 后 restart）
+:9001  2ch 48000Hz S16_LE
 ```
 
-> 切到 LVA 时把 `/userdata/xiaozhi-mic/config.env` 写成
+> 当前 `/userdata/xiaozhi-mic/config.env` 使用
 > `SND_RATE=48000` / `SND_CHANNELS=2` / `SND_DEVICE=plughw:0,0` /
 > `SND_BUFFER=300000` / `SND_PERIOD=50000`，再 `xiaozhi-mic.sh restart`。
 >
@@ -128,13 +122,13 @@ $M volume 24  # 喇叭音量 0-30
 两者互斥，因为只有一块声卡。
 
 **Q：重启后还在吗？**
-**不在。** 根分区是只读 squashfs，`/etc` 不能改，没有开机自启钩子。
-重启后需要再执行一次 `start`。可以让 HA 自动化、宿主机 systemd 或容器
-entrypoint 通过 SSH 触发（例如 `ssh root@音箱 /userdata/xiaozhi-mic/xiaozhi-mic.sh start`）。
+**在。** `/oem/bin/speaker_app` 是自启动包装：先让原厂 app 拉起 WiFi，
+再停掉它把声卡交给 HA 桥，随后自动拉起 `xiaozhi-mic`、`keysd`、`ledd`，
+并把开机音量设为 10/30。删除 `/userdata/xiaozhi-keys/ha-mode` 再重启可回原厂模式。
 
 **Q：为什么是 8 声道，不直接给单声道？**
 板载是 4 组 × 2 麦阵列，`-c 2` 只读一路，输出接近静音；`-c 8` 才有正常语音。
-有效声道是 0/1/6/7，接收端挑一路（Wyoming 卫星用 `--mic-channel-index`）即可。
+有效声道是 0/1/6/7，接收端挑一路即可。
 
 **Q：能同时接多个客户端吗？**
 不能。声卡独占，`:9000` 同时只允许一个读流端；第二个连接会被拒绝或立刻结束。
