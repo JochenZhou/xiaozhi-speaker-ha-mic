@@ -17,6 +17,7 @@ BIN=/userdata/speaker_app.bin
 MODE=$BASE/ha-mode
 LOG=$BASE/boot.log
 BOOT_VOLUME=${BOOT_VOLUME:-10}
+VOLFLAG=$BASE/.boot-volume-applied
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
 
@@ -78,8 +79,14 @@ fi
 log "wrapper: starting HA bridge"
 NO_STOP_SPEAKER=1 /userdata/xiaozhi-mic/xiaozhi-mic.sh start >>"$LOG" 2>&1
 log "wrapper: xiaozhi-mic rc=$?"
-/userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >>"$LOG" 2>&1
-log "wrapper: boot volume $BOOT_VOLUME"
+rm -f "$VOLFLAG"
+if amixer -c 0 cget numid=56 >/dev/null 2>&1; then
+  /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >>"$LOG" 2>&1
+  log "wrapper: boot volume $BOOT_VOLUME applied"
+  touch "$VOLFLAG"
+else
+  log "wrapper: master volume not ready; will retry from watchdog"
+fi
 /userdata/xiaozhi-keys/start-keys.sh >>"$LOG" 2>&1
 log "wrapper: start-keys rc=$?"
 
@@ -89,4 +96,9 @@ log "wrapper: start-keys rc=$?"
 while :; do
   sleep 15
   /userdata/xiaozhi-keys/start-keys.sh >/dev/null 2>&1
+  if [ ! -f "$VOLFLAG" ] && amixer -c 0 cget numid=56 >/dev/null 2>&1; then
+    /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >/dev/null 2>&1
+    log "wrapper: boot volume $BOOT_VOLUME applied (retry)"
+    touch "$VOLFLAG"
+  fi
 done
