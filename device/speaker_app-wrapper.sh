@@ -18,6 +18,7 @@ MODE=$BASE/ha-mode
 LOG=$BASE/boot.log
 BOOT_VOLUME=${BOOT_VOLUME:-10}
 VOLFLAG=$BASE/.boot-volume-applied
+VOLUNTIL=$BASE/.boot-volume-until
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
 
@@ -45,13 +46,32 @@ stop_vendor() {
   vendor_pid=""
 }
 
+# "Master Playback Volume" is an ALSA softvol control from /etc/asound.conf;
+# it only appears when something opens the default PCM. Create it ourselves
+# with 100 ms of silence so the boot volume can be set immediately instead of
+# waiting for a key beep or the add-on to open the mixer (which previously
+# left the speaker at 30/30 for tens of minutes).
+ensure_master() {
+  if ! amixer -c 0 cget numid=56 >/dev/null 2>&1; then
+    log "wrapper: creating softvol Master with 100ms silence"
+    dd if=/dev/zero bs=19200 count=1 2>/dev/null |
+      aplay -D default -f S16_LE -r 48000 -c 2 -t raw -q >/dev/null 2>&1
+  fi
+  amixer -c 0 cget numid=56 >/dev/null 2>&1
+}
+
+set_boot_volume() {
+  ensure_master || return 1
+  /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >/dev/null 2>&1
+}
+
 if [ ! -f "$MODE" ]; then
   log "wrapper: stock mode"
   cd /oem || exit 1
   LD_LIBRARY_PATH=/userdata/lib:/usr/lib:/oem/lib exec "$BIN" "$@"
 fi
 
-rm -f "$VOLFLAG"
+rm -f "$VOLFLAG" "$VOLUNTIL"
 
 if ! network_up; then
   log "wrapper: bringing up vendor app for WiFi"
@@ -65,20 +85,6 @@ if ! network_up; then
   if ! network_up; then
     log "wrapper: no network after 90s; keeping vendor app"
     while :; do sleep 60; done
-  fi
-  # The ALSA Master control is created by the vendor app, sometimes well
-  # after WiFi is up.  Set the boot volume here, while the vendor app still
-  # owns the mixer; otherwise the speaker can sit at 30/30 for tens of
-  # minutes until something else happens to open the control.
-  i=0
-  while [ "$i" -lt 30 ] && ! amixer -c 0 cget numid=56 >/dev/null 2>&1; do
-    sleep 1
-    i=$((i + 1))
-  done
-  if amixer -c 0 cget numid=56 >/dev/null 2>&1; then
-    /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >>"$LOG" 2>&1
-    log "wrapper: boot volume $BOOT_VOLUME set before stopping vendor"
-    touch "$VOLFLAG"
   fi
   log "wrapper: network up; stopping vendor app"
   stop_vendor
@@ -95,25 +101,35 @@ fi
 log "wrapper: starting HA bridge"
 NO_STOP_SPEAKER=1 /userdata/xiaozhi-mic/xiaozhi-mic.sh start >>"$LOG" 2>&1
 log "wrapper: xiaozhi-mic rc=$?"
-if [ ! -f "$VOLFLAG" ] && amixer -c 0 cget numid=56 >/dev/null 2>&1; then
-  /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >>"$LOG" 2>&1
-  log "wrapper: boot volume $BOOT_VOLUME applied"
+if set_boot_volume; then
   touch "$VOLFLAG"
+  printf '%s\n' "$(( $(date +%s) + 90 ))" >"$VOLUNTIL"
+  log "wrapper: boot volume $BOOT_VOLUME applied"
 else
   log "wrapper: master volume not ready; will retry from watchdog"
 fi
 /userdata/xiaozhi-keys/start-keys.sh >>"$LOG" 2>&1
 log "wrapper: start-keys rc=$?"
 
-# Keep the supervisor from restarting us, and re-check the key/LED daemons:
-# on this box keysd can die while the wrapper survives, which makes the
-# physical buttons silently stop working.
+# Keep the supervisor from restarting us, re-check the key/LED daemons, and
+# keep re-applying the boot volume for 90 s: LVA restores its saved volume
+# during the first handshake, which would otherwise reset the speaker to
+# 30/30 shortly after boot.
 while :; do
   sleep 15
   /userdata/xiaozhi-keys/start-keys.sh >/dev/null 2>&1
-  if [ ! -f "$VOLFLAG" ] && amixer -c 0 cget numid=56 >/dev/null 2>&1; then
-    /userdata/xiaozhi-mic/xiaozhi-mic.sh volume "$BOOT_VOLUME" >/dev/null 2>&1
-    log "wrapper: boot volume $BOOT_VOLUME applied (retry)"
-    touch "$VOLFLAG"
-  fi
+  now=$(date +%s 2>/dev/null)
+  until=$(cat "$VOLUNTIL" 2>/dev/null)
+  case "$now:$until" in
+    *[!0-9:]*) ;;
+    *)
+      if [ -n "$now" ] && [ -n "$until" ] && [ "$now" -lt "$until" ]; then
+        set_boot_volume >/dev/null 2>&1 || true
+      elif [ ! -f "$VOLFLAG" ] && set_boot_volume; then
+        touch "$VOLFLAG"
+        printf '%s\n' "$(( ${now:-0} + 90 ))" >"$VOLUNTIL"
+        log "wrapper: boot volume $BOOT_VOLUME applied (retry)"
+      fi
+      ;;
+  esac
 done
