@@ -13,6 +13,14 @@ mkdir -p "$BASE"
 amixer -c 0 cset numid=12 3 >/dev/null 2>&1
 amixer -c 0 cset numid=13 3 >/dev/null 2>&1
 
+# ALC (automatic level control) volumes ship at 24/12/14/14.  microWakeWord
+# needs the full 31 to hear "okay nabu" at normal distance; openWakeWord is
+# sensitive enough to work at the factory values, which makes the problem
+# look like a wake-word-model issue instead of a gain issue.
+for n in 32 33 34 35 36 37 38 39; do
+  amixer -c 0 cset numid=$n 31 >/dev/null 2>&1
+done
+
 running() { ps | grep -v grep | grep -q "$1"; }
 
 keysd_running() {
