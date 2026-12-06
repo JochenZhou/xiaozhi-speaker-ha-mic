@@ -98,9 +98,18 @@ else
   log "wrapper: network already up; skipping vendor app"
 fi
 
-log "wrapper: starting HA bridge"
-NO_STOP_SPEAKER=1 /userdata/xiaozhi-mic/xiaozhi-mic.sh start >>"$LOG" 2>&1
-log "wrapper: xiaozhi-mic rc=$?"
+if [ -f "$BASE/wyoming-mode" ]; then
+  log "wrapper: starting Wyoming bridge"
+  killall inetd 2>/dev/null
+  killall arecord 2>/dev/null
+  killall aplay 2>/dev/null
+  /usr/sbin/inetd /userdata/ha-mic.conf >>"$LOG" 2>&1
+  log "wrapper: wyoming inetd rc=$?"
+else
+  log "wrapper: starting HA bridge"
+  NO_STOP_SPEAKER=1 /userdata/xiaozhi-mic/xiaozhi-mic.sh start >>"$LOG" 2>&1
+  log "wrapper: xiaozhi-mic rc=$?"
+fi
 if set_boot_volume; then
   touch "$VOLFLAG"
   printf '%s\n' "$(( $(date +%s) + 90 ))" >"$VOLUNTIL"
